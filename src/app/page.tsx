@@ -1,65 +1,268 @@
-import Image from "next/image";
+"use client";
 
-export default function Home() {
+import { useEffect, useState } from "react";
+import { AdminLayout } from "@/components/layout/AdminLayout";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import {
+  Package,
+  ShoppingCart,
+  Users,
+  DollarSign,
+  TrendingUp,
+  AlertTriangle,
+  Clock,
+  Loader2,
+} from "lucide-react";
+import { formatPrice } from "@/lib/utils";
+import { orderApi, productsApi, usersApi } from "@/lib/api";
+import type { Order, Product } from "@/types";
+
+const getStatusBadge = (status: string) => {
+  const statusConfig: Record<string, { label: string; variant: "default" | "secondary" | "success" | "warning" | "destructive" }> = {
+    pending: { label: "Pending", variant: "warning" },
+    confirmed: { label: "Confirmed", variant: "default" },
+    processing: { label: "Processing", variant: "default" },
+    shipped: { label: "Shipped", variant: "secondary" },
+    delivered: { label: "Delivered", variant: "success" },
+    cancelled: { label: "Cancelled", variant: "destructive" },
+  };
+  const config = statusConfig[status] || { label: status, variant: "secondary" };
+  return <Badge variant={config.variant}>{config.label}</Badge>;
+};
+
+export default function DashboardPage() {
+  const [loading, setLoading] = useState(true);
+  const [recentOrders, setRecentOrders] = useState<Order[]>([]);
+  const [lowStockProducts, setLowStockProducts] = useState<Product[]>([]);
+  const [totalOrders, setTotalOrders] = useState(0);
+  const [totalProducts, setTotalProducts] = useState(0);
+  const [totalUsers, setTotalUsers] = useState(0);
+  const [totalRevenue, setTotalRevenue] = useState(0);
+
+  useEffect(() => {
+    async function fetchDashboardData() {
+      try {
+        const [ordersRes, productsRes, usersRes] = await Promise.all([
+          orderApi.list({ page: 1, limit: 5 }),
+          productsApi.list({ page: 1, page_size: 100 }),
+          usersApi.list({ page: 1, limit: 10 }),
+        ]);
+
+        // Recent orders
+        const orders = ordersRes.data || ordersRes.orders || [];
+        setRecentOrders(orders.slice(0, 5));
+        setTotalOrders(ordersRes.total || orders.length);
+
+        // Calculate revenue from orders
+        const revenue = orders.reduce((sum: number, o: Order) => sum + (o.total || 0), 0);
+        setTotalRevenue(revenue);
+
+        // Products
+        const products = productsRes.products || [];
+        setTotalProducts(productsRes.total || products.length);
+
+        // Low stock
+        const lowStock = products.filter((p: Product) => p.stock_quantity <= (p.low_stock_threshold || 10) && p.stock_quantity > 0);
+        setLowStockProducts(lowStock.slice(0, 5));
+
+        // Users
+        setTotalUsers(usersRes.total || 0);
+      } catch (err) {
+        console.error("Failed to load dashboard data:", err);
+      } finally {
+        setLoading(false);
+      }
+    }
+    fetchDashboardData();
+  }, []);
+
+  // Try to load stats from the dedicated endpoint
+  useEffect(() => {
+    orderApi.getStats().then((stats) => {
+      if (stats.total_orders) setTotalOrders(stats.total_orders);
+      if (stats.total_revenue) setTotalRevenue(stats.total_revenue);
+    }).catch(() => {/* stats endpoint may not be available */});
+  }, []);
+
+  if (loading) {
+    return (
+      <AdminLayout title="Dashboard" description="Overview of your store performance">
+        <div className="flex items-center justify-center h-64">
+          <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
+        </div>
+      </AdminLayout>
+    );
+  }
+
+  const stats = [
+    { title: "Total Revenue", value: totalRevenue, icon: DollarSign, format: "currency" as const },
+    { title: "Total Orders", value: totalOrders, icon: ShoppingCart, format: "number" as const },
+    { title: "Total Products", value: totalProducts, icon: Package, format: "number" as const },
+    { title: "Total Users", value: totalUsers, icon: Users, format: "number" as const },
+  ];
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex min-h-screen w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
+    <AdminLayout title="Dashboard" description="Overview of your store performance">
+      {/* Stats Grid */}
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4 mb-6">
+        {stats.map((stat) => (
+          <Card key={stat.title}>
+            <CardHeader className="flex flex-row items-center justify-between pb-2">
+              <CardTitle className="text-sm font-medium text-gray-500">
+                {stat.title}
+              </CardTitle>
+              <stat.icon className="h-4 w-4 text-gray-400" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">
+                {stat.format === "currency"
+                  ? formatPrice(stat.value)
+                  : stat.value.toLocaleString()}
+              </div>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        {/* Recent Orders */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Clock className="h-5 w-5" />
+              Recent Orders
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            {recentOrders.length === 0 ? (
+              <p className="text-sm text-gray-500">No orders yet.</p>
+            ) : (
+              <div className="space-y-4">
+                {recentOrders.map((order) => (
+                  <div
+                    key={order.id}
+                    className="flex items-center justify-between py-2 border-b border-gray-100 last:border-0"
+                  >
+                    <div>
+                      <p className="font-medium text-sm">{order.order_number}</p>
+                      <p className="text-xs text-gray-500">{order.shipping_full_name}</p>
+                    </div>
+                    <div className="text-right">
+                      <p className="font-medium text-sm">
+                        {formatPrice(order.total)}
+                      </p>
+                      <div className="mt-1">{getStatusBadge(order.status)}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Low Stock Alert */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <AlertTriangle className="h-5 w-5 text-yellow-500" />
+              Low Stock Alert
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            {lowStockProducts.length === 0 ? (
+              <p className="text-sm text-gray-500">All products are well-stocked.</p>
+            ) : (
+              <div className="space-y-4">
+                {lowStockProducts.map((product) => (
+                  <div
+                    key={product.id}
+                    className="flex items-center justify-between py-2 border-b border-gray-100 last:border-0"
+                  >
+                    <div>
+                      <p className="font-medium text-sm">{product.name}</p>
+                      <p className="text-xs text-gray-500">
+                        Threshold: {product.low_stock_threshold || 10}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <Badge variant={product.stock_quantity <= 3 ? "destructive" : "warning"}>
+                        {product.stock_quantity} left
+                      </Badge>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Top Products by Sales */}
+        <Card className="lg:col-span-2">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <TrendingUp className="h-5 w-5 text-green-500" />
+              Top Selling Products
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <TopProductsTable />
+          </CardContent>
+        </Card>
+      </div>
+    </AdminLayout>
+  );
+}
+
+function TopProductsTable() {
+  const [products, setProducts] = useState<Product[]>([]);
+
+  useEffect(() => {
+    productsApi.list({ sort: "best_selling", page: 1, page_size: 5 }).then((res) => {
+      setProducts(res.products || []);
+    }).catch(() => {
+      // Fallback: just get any products
+      productsApi.list({ page: 1, page_size: 5 }).then((res) => {
+        setProducts(res.products || []);
+      }).catch(() => {});
+    });
+  }, []);
+
+  if (products.length === 0) {
+    return <p className="text-sm text-gray-500">No products yet.</p>;
+  }
+
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full">
+        <thead>
+          <tr className="border-b border-gray-100">
+            <th className="text-left py-3 px-4 text-xs font-medium text-gray-500 uppercase">Product</th>
+            <th className="text-right py-3 px-4 text-xs font-medium text-gray-500 uppercase">Sold</th>
+            <th className="text-right py-3 px-4 text-xs font-medium text-gray-500 uppercase">Price</th>
+          </tr>
+        </thead>
+        <tbody>
+          {products.map((product, index) => (
+            <tr key={product.id} className="border-b border-gray-50 last:border-0">
+              <td className="py-3 px-4">
+                <div className="flex items-center gap-3">
+                  <span className="flex items-center justify-center w-6 h-6 rounded-full bg-gray-100 text-xs font-medium text-gray-600">
+                    {index + 1}
+                  </span>
+                  <span className="font-medium text-sm">{product.name}</span>
+                </div>
+              </td>
+              <td className="py-3 px-4 text-right text-sm">
+                {(product.sold_count || 0).toLocaleString()}
+              </td>
+              <td className="py-3 px-4 text-right text-sm font-medium text-green-600">
+                {formatPrice(product.price)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
